@@ -77,7 +77,7 @@ public class ArbitraryTransactionTransformer extends TransactionTransformer {
 		layout.add("data length", TransformationType.INT);
 		layout.add("data", TransformationType.DATA);
 
-		layout.add("raw data size", TransformationType.INT); // Version 5 (LONG in version 6+)
+		layout.add("raw data size", TransformationType.LONG); // Version 5 only: this field is INT in version 5, LONG in version 6+
 		layout.add("metadata hash length", TransformationType.INT); // Version 5+
 		layout.add("metadata hash", TransformationType.DATA); // Version 5+
 
@@ -255,7 +255,11 @@ public class ArbitraryTransactionTransformer extends TransactionTransformer {
 				if (arbitraryTransactionData.getVersion() >= 6) {
 					bytes.write(Longs.toByteArray(arbitraryTransactionData.getSize()));
 				} else {
-					bytes.write(Ints.toByteArray((int) arbitraryTransactionData.getSize()));
+					long size = arbitraryTransactionData.getSize();
+					if (size < Integer.MIN_VALUE || size > Integer.MAX_VALUE) {
+						throw new TransformationException("version 5 arbitrary data size out of 32-bit range: " + size);
+					}
+					bytes.write(Ints.toByteArray((int) size));
 				}
 
 				byte[] metadataHash = arbitraryTransactionData.getMetadataHash();
@@ -341,7 +345,11 @@ public class ArbitraryTransactionTransformer extends TransactionTransformer {
 				if (arbitraryTransactionData.getVersion() >= 6) {
 					bytes.write(Longs.toByteArray(arbitraryTransactionData.getSize()));
 				} else {
-					bytes.write(Ints.toByteArray((int) arbitraryTransactionData.getSize()));
+					long size = arbitraryTransactionData.getSize();
+					if (size < Integer.MIN_VALUE || size > Integer.MAX_VALUE) {
+						throw new TransformationException("version 5 arbitrary data size out of 32-bit range: " + size);
+					}
+					bytes.write(Ints.toByteArray((int) size));
 				}
 
 				byte[] metadataHash = arbitraryTransactionData.getMetadataHash();

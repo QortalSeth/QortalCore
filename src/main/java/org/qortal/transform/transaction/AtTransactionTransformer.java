@@ -151,9 +151,8 @@ public class AtTransactionTransformer extends TransactionTransformer {
 			int type = isMessageType ? 1 : 0;
 
 			if (version >= 6) {
-				// Version 6 supports both PAYMENT-type and MESSAGE-type, specified using an integer.
-				// This could be extended to support additional types at a later date, simply by adding
-				// additional integer values.
+				// Version 6 supports both PAYMENT-type (0) and MESSAGE-type (1), specified using an integer.
+				// fromByteBuffer() rejects any other value, so extra types must be added to both methods together.
 				bytes.write(Ints.toByteArray(type));
 			}
 

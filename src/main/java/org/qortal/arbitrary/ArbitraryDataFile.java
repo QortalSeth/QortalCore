@@ -323,11 +323,11 @@ public class ArbitraryDataFile {
      * <p>
      * Switches from the legacy 2 GiB cap to the widened cap at the same boundary as transaction version 6,
      * so the local check is never stricter than the consensus rule. If NTP hasn't synchronised yet, the
-     * conservative pre-fork cap is used.
+     * widened cap is used so a file that consensus accepts is never rejected locally.
      */
     private static long getLocalMaxFileSize() {
         Long now = NTP.getTime();
-        if (now != null && now >= BlockChain.getInstance().getTransactionV6Timestamp()) {
+        if (now == null || now >= BlockChain.getInstance().getTransactionV6Timestamp()) {
             return MAX_LOCAL_FILE_SIZE;
         }
         return MAX_FILE_SIZE_V5;

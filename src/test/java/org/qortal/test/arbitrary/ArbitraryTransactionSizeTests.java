@@ -141,12 +141,93 @@ public class ArbitraryTransactionSizeTests extends Common {
 
 			// Legacy RAW_DATA size above 2 GiB is rejected
 			assertEquals(ValidationResult.INVALID_DATA_LENGTH, validate(repository, alice, 5,
-					ArbitraryTransactionData.DataType.RAW_DATA, 3_000_000_000L));
+					ArbitraryTransactionData.DataType.RAW_DATA, ArbitraryDataFile.MAX_FILE_SIZE_V5 + 1));
 
 			// Legacy DATA_HASH size is not checked (unchanged historical behaviour)
 			assertEquals(ValidationResult.OK, validate(repository, alice, 5,
 					ArbitraryTransactionData.DataType.DATA_HASH, 3_000_000_000L));
 		}
+	}
+
+	@Test
+	public void testVersion5HistoricalNegativeSizeRoundTrips() throws Exception {
+		// Disable the v6 trigger so these transactions derive version 5 from their timestamps.
+		long previousV6Timestamp = setTransactionV6Timestamp(9999999999999L);
+		try (final Repository repository = RepositoryManager.getRepository()) {
+			PrivateKeyAccount alice = Common.getTestAccount(repository, "alice");
+
+			ArbitraryTransactionData transactionData = buildTransactionData(alice, 5,
+					ArbitraryTransactionData.DataType.RAW_DATA, -1407093152L);
+			assertEquals(5, Transaction.getVersionByTimestamp(transactionData.getTimestamp()));
+
+			new ArbitraryTransaction(repository, transactionData).sign(alice);
+			byte[] serialized = TransactionTransformer.toBytes(transactionData);
+			ArbitraryTransactionData deserialized = (ArbitraryTransactionData) TransactionTransformer.fromBytes(serialized);
+
+			assertEquals(5, deserialized.getVersion());
+			assertEquals("Historical negative size must survive v5 serialization unchanged",
+					-1407093152L, deserialized.getSize());
+		} finally {
+			setTransactionV6Timestamp(previousV6Timestamp);
+		}
+	}
+
+	@Test
+	public void testVersion5SerializationRejectsOutOfRangeSize() throws Exception {
+		// Disable the v6 trigger so the transaction derives version 5 from its timestamp.
+		long previousV6Timestamp = setTransactionV6Timestamp(9999999999999L);
+		try (final Repository repository = RepositoryManager.getRepository()) {
+			PrivateKeyAccount alice = Common.getTestAccount(repository, "alice");
+
+			// A v5 size above Integer.MAX_VALUE would silently truncate to a negative int without the guard.
+			ArbitraryTransactionData oversized = buildTransactionData(alice, 5,
+					ArbitraryTransactionData.DataType.RAW_DATA, (long) Integer.MAX_VALUE + 1L);
+			TransactionTransformer.toBytes(oversized);
+			throw new AssertionError("Expected TransformationException for out-of-range v5 size");
+		} catch (TransformationException expected) {
+			// Expected
+		} finally {
+			setTransactionV6Timestamp(previousV6Timestamp);
+		}
+
+		// Version 6 accepts the same value because its size field is 64-bit.
+		// Enable the v6 trigger so the timestamp derives version 6 during deserialization too.
+		long v6PreviousTimestamp = setTransactionV6Timestamp(0L);
+		try (final Repository repository = RepositoryManager.getRepository()) {
+			PrivateKeyAccount alice = Common.getTestAccount(repository, "alice");
+			ArbitraryTransactionData v6Data = buildTransactionData(alice, 6,
+					ArbitraryTransactionData.DataType.RAW_DATA, (long) Integer.MAX_VALUE + 1L);
+			new ArbitraryTransaction(repository, v6Data).sign(alice);
+			byte[] serialized = TransactionTransformer.toBytes(v6Data);
+			ArbitraryTransactionData deserialized = (ArbitraryTransactionData) TransactionTransformer.fromBytes(serialized);
+			assertEquals((long) Integer.MAX_VALUE + 1L, deserialized.getSize());
+		} finally {
+			setTransactionV6Timestamp(v6PreviousTimestamp);
+		}
+	}
+
+	private static ArbitraryTransactionData buildTransactionData(PrivateKeyAccount account, int version,
+			ArbitraryTransactionData.DataType dataType, long size) throws DataException, IOException {
+		long timestamp = NTP.getTime();
+		byte[] lastReference = new byte[64];
+		new Random().nextBytes(lastReference);
+
+		BaseTransactionData baseTransactionData = new BaseTransactionData(timestamp, Group.NO_GROUP,
+				lastReference, account.getPublicKey(), 0L, null);
+
+		byte[] data;
+		if (dataType == ArbitraryTransactionData.DataType.RAW_DATA) {
+			data = new byte[] { 1, 2, 3 };
+		} else {
+			data = new byte[32];
+			new Random().nextBytes(data);
+		}
+
+		List<PaymentData> payments = new ArrayList<>();
+
+		return new ArbitraryTransactionData(baseTransactionData, version, Service.ARBITRARY_DATA.value, 0, size,
+				null, null, ArbitraryTransactionData.Method.PUT, null, ArbitraryTransactionData.Compression.ZIP,
+				data, dataType, null, payments);
 	}
 
 	private static ArbitraryTransactionData buildTransactionData(Repository repository, PrivateKeyAccount account, int version,

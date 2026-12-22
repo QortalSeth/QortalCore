@@ -117,6 +117,35 @@ public class HSQLDBDatabaseUpdates {
 	}
 
 	/**
+	 * Widen a table's arbitrary data size column from INT to BIGINT if the column exists and is not already widened.
+	 * Synthetic test schemas can omit either arbitrary table or column, and a partially applied migration must be
+	 * safe to re-run.
+	 */
+	private static void widenArbitrarySizeColumn(Connection connection, String tableName) throws SQLException {
+		String columnType = null;
+		try (ResultSet columns = connection.getMetaData().getColumns(null, "PUBLIC", tableName.toUpperCase(), "SIZE")) {
+			if (columns.next())
+				columnType = columns.getString("TYPE_NAME");
+		}
+
+		if (columnType == null) {
+			LOGGER.warn("Skipping arbitrary size migration: {}.size does not exist", tableName);
+			return;
+		}
+
+		if ("BIGINT".equalsIgnoreCase(columnType)) {
+			LOGGER.info("{}.size is already BIGINT; skipping", tableName);
+			return;
+		}
+
+		LOGGER.info("Widening {}.size to BIGINT - this can take a few minutes...", tableName);
+		try (Statement stmt = connection.createStatement()) {
+			stmt.execute("ALTER TABLE " + tableName + " ALTER COLUMN size SET DATA TYPE BIGINT");
+		}
+		connection.commit();
+	}
+
+	/**
 	 * Incrementally update database schema, returning whether an update happened.
 	 * 
 	 * @return true - if a schema update happened, false otherwise
@@ -1140,10 +1169,9 @@ public class HSQLDBDatabaseUpdates {
 					// upgrade pause, so no chunked rebuild or data verification is needed. Existing values are preserved as-is,
 					// including the historical overflowed negative row; range validation is enforced in ArbitraryTransaction.isValid()
 					// for transaction version 6 and above.
-					LOGGER.info("Widening arbitrary data size columns to BIGINT - this can take a few minutes...");
-					stmt.execute("ALTER TABLE ArbitraryTransactions ALTER COLUMN size SET DATA TYPE BIGINT");
+					widenArbitrarySizeColumn(connection, "ArbitraryTransactions");
 					// Cache is non-consensus and rebuildable, but must hold the widened values copied from ArbitraryTransactions.
-					stmt.execute("ALTER TABLE ArbitraryResourcesCache ALTER COLUMN size SET DATA TYPE BIGINT");
+					widenArbitrarySizeColumn(connection, "ArbitraryResourcesCache");
 					break;
 
 				default:
