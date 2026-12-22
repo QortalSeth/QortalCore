@@ -1134,6 +1134,18 @@ public class HSQLDBDatabaseUpdates {
 					ensureTradeBotRecoveryColumns(connection);
 					break;
 
+				case 55:
+					// Widen arbitrary data sizes from 32-bit INT to 64-bit BIGINT, so files larger than 2 GiB can be represented.
+					// Measured on mainnet scale, a plain ALTER COLUMN is lossless and fast enough (a few minutes) for a one-off
+					// upgrade pause, so no chunked rebuild or data verification is needed. Existing values are preserved as-is,
+					// including the historical overflowed negative row; range validation is enforced in ArbitraryTransaction.isValid()
+					// for transaction version 6 and above.
+					LOGGER.info("Widening arbitrary data size columns to BIGINT - this can take a few minutes...");
+					stmt.execute("ALTER TABLE ArbitraryTransactions ALTER COLUMN size SET DATA TYPE BIGINT");
+					// Cache is non-consensus and rebuildable, but must hold the widened values copied from ArbitraryTransactions.
+					stmt.execute("ALTER TABLE ArbitraryResourcesCache ALTER COLUMN size SET DATA TYPE BIGINT");
+					break;
+
 				default:
 					// nothing to do
 					return false;

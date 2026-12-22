@@ -32,6 +32,8 @@ public class ArbitraryTransactionTransformer extends TransactionTransformer {
 	private static final int DATA_TYPE_LENGTH = BYTE_LENGTH;
 	private static final int DATA_SIZE_LENGTH = INT_LENGTH;
 	private static final int RAW_DATA_SIZE_LENGTH = INT_LENGTH;
+	// Version 6+ widens the raw data size field from 32-bit to 64-bit
+	private static final int RAW_DATA_SIZE_V6_LENGTH = LONG_LENGTH;
 	private static final int METADATA_HASH_SIZE_LENGTH = INT_LENGTH;
 	private static final int NUMBER_PAYMENTS_LENGTH = INT_LENGTH;
 	private static final int NAME_SIZE_LENGTH = INT_LENGTH;
@@ -75,7 +77,7 @@ public class ArbitraryTransactionTransformer extends TransactionTransformer {
 		layout.add("data length", TransformationType.INT);
 		layout.add("data", TransformationType.DATA);
 
-		layout.add("raw data size", TransformationType.INT); // Version 5+
+		layout.add("raw data size", TransformationType.INT); // Version 5 (LONG in version 6+)
 		layout.add("metadata hash length", TransformationType.INT); // Version 5+
 		layout.add("metadata hash", TransformationType.DATA); // Version 5+
 
@@ -150,11 +152,12 @@ public class ArbitraryTransactionTransformer extends TransactionTransformer {
 		byte[] data = new byte[dataSize];
 		byteBuffer.get(data);
 
-		int size = 0;
+		long size = 0;
 		byte[] metadataHash = null;
 
 		if (version >= 5) {
-			size = byteBuffer.getInt();
+			// Version 6+ widens the size field from 32-bit to 64-bit
+			size = (version >= 6) ? byteBuffer.getLong() : byteBuffer.getInt();
 
 			int metadataHashLength = byteBuffer.getInt();
 
@@ -193,6 +196,11 @@ public class ArbitraryTransactionTransformer extends TransactionTransformer {
 
 		if (arbitraryTransactionData.getVersion() >= 5) {
 			length += EXTRAS_V5_LENGTH;
+
+			// Version 6+ widens the size field from 32-bit to 64-bit
+			if (arbitraryTransactionData.getVersion() >= 6) {
+				length += RAW_DATA_SIZE_V6_LENGTH - RAW_DATA_SIZE_LENGTH;
+			}
 		}
 
 		// Optional payments
@@ -243,7 +251,12 @@ public class ArbitraryTransactionTransformer extends TransactionTransformer {
 			bytes.write(arbitraryTransactionData.getData());
 
 			if (arbitraryTransactionData.getVersion() >= 5) {
-				bytes.write(Ints.toByteArray(arbitraryTransactionData.getSize()));
+				// Version 6+ widens the size field from 32-bit to 64-bit
+				if (arbitraryTransactionData.getVersion() >= 6) {
+					bytes.write(Longs.toByteArray(arbitraryTransactionData.getSize()));
+				} else {
+					bytes.write(Ints.toByteArray((int) arbitraryTransactionData.getSize()));
+				}
 
 				byte[] metadataHash = arbitraryTransactionData.getMetadataHash();
 				int metadataHashLength = (metadataHash != null) ? metadataHash.length : 0;
@@ -324,7 +337,12 @@ public class ArbitraryTransactionTransformer extends TransactionTransformer {
 			}
 
 			if (arbitraryTransactionData.getVersion() >= 5) {
-				bytes.write(Ints.toByteArray(arbitraryTransactionData.getSize()));
+				// Version 6+ widens the size field from 32-bit to 64-bit
+				if (arbitraryTransactionData.getVersion() >= 6) {
+					bytes.write(Longs.toByteArray(arbitraryTransactionData.getSize()));
+				} else {
+					bytes.write(Ints.toByteArray((int) arbitraryTransactionData.getSize()));
+				}
 
 				byte[] metadataHash = arbitraryTransactionData.getMetadataHash();
 				int metadataHashLength = (metadataHash != null) ? metadataHash.length : 0;
